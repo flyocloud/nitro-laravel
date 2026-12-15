@@ -178,6 +178,7 @@ Keep everything the application really needs (auth routes, api endpoints, entity
 
 - **Same uri**, for example `/` in `routes/web.php` and the Flyo home page. The hand written route wins and the CMS page of that path is unreachable. This is the collision to clean up.
 - **Overlapping pattern**, for example `/{slug}` or `/{any}` with `where('any', '.*')`. The wildcard matches the CMS page paths as well and wins. Give it a prefix (`/news/{slug}`) or restrict it with `where()` to what it really serves, for example `->where('slug', 'news-[0-9]+')`.
+- **CMS page below a prefixed route**, for example the entity detail route `/events/{uid}` and the CMS page `/events/archive`. The route catches the page and answers with the 404 of the entity lookup. Add `->middleware(\Flyo\Laravel\Middleware\PreferPage::class)` to that route only: on `GET` and `HEAD` the CMS page wins, every other path reaches the route. Do not add it to routes which have a prefix of their own, nor to the `web` group, and not to routes without a layout (ical, json, pdf): the check loads the config on every request of the route.
 - **`Route::fallback()`**. Laravel has room for one fallback route, a fallback in `routes/web.php` replaces the one of the package and swallows every CMS page. The package reports it (an exception outside of production, a log entry in production). If the fallback only renders a custom 404 page, remove it and create `resources/views/errors/404.blade.php` instead. If it does more, set `'page_fallback' => false` in `config/flyo.php` and end the fallback with `return \Flyo\Laravel\PageRoutes::dispatch($request);`.
 
 An url which is neither a route nor a CMS page answers with a 404 and renders `resources/views/errors/404.blade.php`, which can use the project layout and `$config`.
@@ -954,7 +955,7 @@ When working on any Flyo/Nitro code (block views, entities, `config/flyo.php`, t
 
 Project conventions:
 
-- CMS pages are served by the fallback route `flyo.page` of the package, after every other route. A route in `routes/web.php` with the path of a CMS page, or a wildcard like `/{slug}` without a prefix, hides the page. Do not add a `Route::fallback()`, use `resources/views/errors/404.blade.php` for a custom 404 page.
+- CMS pages are served by the fallback route `flyo.page` of the package, after every other route. A route in `routes/web.php` with the path of a CMS page, or a wildcard like `/{slug}` without a prefix, hides the page. Only an entity detail route which shares its prefix with CMS pages gets the `PreferPage` middleware. Do not add a `Route::fallback()`, use `resources/views/errors/404.blade.php` for a custom 404 page.
 - Flyo block views live in `resources/views/flyo` and are resolved by file name (the Flyo component name), there is no component map.
 - Every block view puts `@editable($block)` on its outermost element, and the layout includes `<x-flyo::head />`, otherwise live edit does not work.
 - CMS fields are untyped `stdClass`, there is no type generation for PHP. Guard every field access, and confirm field names with `composer flyo:schema` (writes the api's OpenAPI schema to `storage/app/flyo-schema.json`) instead of guessing.
