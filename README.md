@@ -61,17 +61,61 @@ What this means for `routes/web.php`:
   Route::get('/{slug}', NewsController::class)->where('slug', 'news-[0-9]+');
   ```
 
+- A route with a parameter below a prefix, like the entity detail route `/events/{uid}`, matches a CMS page below the same prefix (`/events/archive`) as well. If the two have to share the prefix, let the page win with [`PreferPage`](#a-cms-page-below-a-route-with-parameters).
+
 An url which is neither a route nor a CMS page answers with a 404. Laravel renders `resources/views/errors/404.blade.php` for it, which can use your layout and `$config` like any other view.
 
 `php artisan route:list` shows a single route for all CMS pages, `{fallbackPlaceholder}` named `flyo.page`. To tell whether the current request is a CMS page:
 
 ```php
-request()->routeIs('flyo.page');           // true on a CMS page
 request()->attributes->get('flyo.page');   // the path of the page as the config delivers it, null elsewhere
+request()->routeIs('flyo.page');           // true on a CMS page, unless PreferPage served it from another route
 app(\Flyo\Model\Page::class);              // the loaded page, once the page is rendered
 ```
 
 > An unknown url answers a `POST`, `PUT`, `PATCH` or `DELETE` request with `405 Method Not Allowed`, and an `OPTIONS` request with `200`, not with `404`. Laravel does this for every application with a route which matches every path.
+
+### A CMS page below a route with parameters
+
+A typical case: the detail pages of an entity live at `/events/{uid}`, and the editors create the CMS page `/events/archive` next to them. The route matches `/events/archive` as well, looks up an entity with the unique id `archive` and answers with a 404, the CMS page is never reached.
+
+The `PreferPage` middleware fixes this. On a route with parameters it checks whether the path is a CMS page, and if so the page is served instead of the route. Every other path reaches the route as before.
+
+**Add it only to the routes which share their prefix with CMS pages.** Most entity detail routes have a prefix of their own and need nothing. The check costs a config request (see below), so do not add it to every route just in case:
+
+```php
+// routes/web.php
+use Flyo\Laravel\Middleware\PreferPage;
+
+// the editors keep CMS pages below /events, like /events/archive
+Route::get('/events/{uid}', function ($uid) {
+    return app(EntityController::class)
+        ->resolve(fn (EntitiesApi $api, $param) => $api->entityByUniqueid($param, 117))
+        ->render($uid, 'event.detail');
+})->middleware(PreferPage::class);
+
+// nothing but news below /news, no middleware needed
+Route::get('/news/{slug}', function ($slug) {
+    return app(EntityController::class)
+        ->resolve(fn (EntitiesApi $api, $param) => $api->entityBySlug($param, 115))
+        ->render($slug, 'news.detail');
+});
+```
+
+The page gets everything the fallback route gives it: the `page_middleware`, the cache headers, the `cms` view and the request attribute `flyo.page`. Once a route has the middleware, further CMS pages below its prefix need no code change, the pages are checked against the config on every request.
+
+> It can also be appended to the `web` group (`$middleware->web(append: PreferPage::class)` in `bootstrap/app.php`), which gives the routing of 3.x for the whole application. Then every route with parameters checks the pages, including the many which never share a path with one. Use it at most as a stopgap right after the upgrade to 4.x, until you know which routes are concerned.
+
+What it does and what not:
+
+- **Routes with parameters only.** A route with exactly the path of a CMS page (`/about`) keeps winning, as in 3.x. Fallback routes, the one of the package and an own one, are left alone.
+- **`GET` and `HEAD` only.** A form `POST` to `/events/{uid}` always reaches the route.
+- **It loads the config.** The check needs the list of pages. On a route whose view renders the layout with `$config` this costs nothing extra, the config is loaded once per request. On a route without a layout, like an ical or json endpoint, it adds the config request, one more reason to add it only where a page has to win.
+- **A Flyo outage does not break the route.** If the config cannot be loaded, the route runs as without the middleware.
+- **It runs after the `web` group.** A route with [implicit model binding](https://laravel.com/docs/routing#implicit-binding) resolves its model first, so a missing model answers with a 404 before the page check. Routes which resolve a Flyo entity by slug or unique id are not affected.
+- **The current route stays the matched one.** On a page served this way `request()->routeIs('flyo.page')` is `false`, Laravel does not allow to swap the current route. `request()->attributes->get('flyo.page')` tells a CMS page apart on every page.
+
+Narrowing a route with `where()` (see above) needs neither the middleware nor the config request. Prefer it when the paths of the route can be told apart by a pattern.
 
 ### Route caching
 

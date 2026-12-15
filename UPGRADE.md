@@ -1,5 +1,37 @@
 # Upgrade
 
+## 4.0 → 4.1
+
+**No breaking changes.** `composer update flyo/nitro-laravel` is enough, no code changes are
+required in a project.
+
+### What's new
+
+1. **A CMS page can win over a route with parameters again.** Since 4.0 every route of the
+   application wins over a CMS page, so an entity detail route like `/events/{uid}` also catches the
+   CMS page `/events/archive` and answers with a 404. The new middleware
+   `Flyo\Laravel\Middleware\PreferPage` checks on such a route whether the path is a CMS page and
+   serves the page instead, with its `page_middleware` and cache headers. Every other path reaches
+   the route as before. See "A CMS page below a route with parameters" in the readme.
+
+   Add it only to a route which shares its prefix with CMS pages, the check costs a config
+   request. Routes with a prefix of their own stay as they are:
+
+   ```diff
+    // routes/web.php
+   +use Flyo\Laravel\Middleware\PreferPage;
+
+    // the editors keep CMS pages below /events, like /events/archive
+   -Route::get('/events/{uid}', ...);
+   +Route::get('/events/{uid}', ...)->middleware(PreferPage::class);
+
+    // nothing but news below /news, unchanged
+    Route::get('/news/{slug}', ...);
+   ```
+
+   It only acts on `GET` and `HEAD` requests of routes with parameters, so a route with exactly the
+   path of a CMS page keeps winning, as in 3.x.
+
 ## 3.6 → 4.0
 
 **A major release, routing changed.** Until 3.x the package asked the Flyo api for the config while
@@ -184,6 +216,10 @@ pages as well. Narrow it to what it really serves:
 
 A route with exactly the path of a CMS page (`/kontakt`) won over the page in 3.x already, nothing
 changes there.
+
+The prefix does not always help: an entity detail route like `/events/{uid}` also catches a CMS page
+the editors put below the same prefix (`/events/archive`). Since 4.1 the `PreferPage` middleware lets
+the page win on such a route, see [4.0 → 4.1](#40--41).
 
 ### Breaking changes
 
